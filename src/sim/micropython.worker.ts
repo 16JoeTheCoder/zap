@@ -3,6 +3,7 @@
 // JSPI browsers: official @micropython/micropython-webassembly-browser, time.sleep blocks via jsffi.run_sync.
 // Others: asyncify build + source transform (sleep -> await, def -> async def) so the SAME code runs.
 import { PRELUDE, shimFiles } from './esp32Shims';
+import { toAsyncSource } from './asyncTransform';
 import { emptyContext, emptyFirmware, type FirmwareSnapshot, type FromWorker, type SensorContext, type ToWorker } from './simTypes';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -46,7 +47,7 @@ function flush(force = false) {
   fw.adcPins = [...adcSet];
   fw.touchPins = [...touchSet];
   fw.inputOnlyViolations = [...inputOnlySet];
-  fw.activeMs = Math.max(0, now - bootT - sleepAccount * 0) ;
+  fw.activeMs = Math.max(0, now - bootT);
   post({ type: 'FRAME', fw: { ...fw } });
   if (serialQueue.length) {
     post({ type: 'SERIAL', lines: serialQueue });
@@ -65,11 +66,9 @@ const noise = (a: number) => (Math.random() - 0.5) * a;
 function toArray(v: unknown): number[] {
   if (Array.isArray(v)) return v as number[];
   if (v instanceof Uint8Array) return Array.from(v);
-  if (v && typeof (v as { length?: number }).length === 'number') {
-    const o = v as ArrayLike<number>;
-    const out: number[] = [];
-    for (let i = 0; i < o.length; i++) out.push(Number(o[i]));
-    return out;
+  // MicroPython PyProxy: attribute access forwards to Python, but it is iterable.
+  if (v && typeof (v as Iterable<number>)[Symbol.iterator] === 'function') {
+    try { return Array.from(v as Iterable<number>, Number); } catch { /* fallthrough */ }
   }
   return [];
 }
@@ -177,60 +176,16 @@ const hw = {
   reset_cause: () => (fw.bootCount > 1 ? 4 : 1),
 };
 
-// ---------------------------------------------------------- asyncify source transform
-export function toAsyncSource(src: string): string {
-  const lines = src.replace(/\t/g, '    ').split('\n');
-  const funcNames = new Set<string>();
-  const methodNames = new Set<string>();
-  let classIndent = -1;
-  for (const line of lines) {
-    const ind = line.length - line.trimStart().length;
-    const cm = /^\s*class\s+\w+/.exec(line);
-    if (cm) { classIndent = ind; continue; }
-    if (classIndent >= 0 && line.trim() && ind <= classIndent) classIndent = -1;
-    const dm = /^\s*def\s+(\w+)\s*\(/.exec(line);
-    if (dm && !dm[1].startsWith('__')) (classIndent >= 0 && ind > classIndent ? methodNames : funcNames).add(dm[1]);
-  }
-  const strRe = /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*)/g;
-  const transformCode = (code: string) => {
-    let out = code;
-    out = out.replace(/(^|\n)(\s*)def\s+(?!__)(\w+)\s*\(/g, '$1$2async def $3(');
-    out = out.replace(/(?<![\w.])(?:u?time\.)?(sleep_ms|sleep_us|sleep)\s*\(/g, (m, fn: string, off: number, full: string) => {
-      const before = full.slice(Math.max(0, off - 10), off);
-      if (/def\s+$/.test(before)) return m;
-      return `await __z${fn}(`;
-    });
-    for (const n of funcNames) {
-      out = out.replace(new RegExp(`(?<![\\w.])(?<!def )${n}\\s*\\(`, 'g'), `await ${n}(`);
-    }
-    for (const n of methodNames) {
-      out = out.replace(new RegExp(`([A-Za-z_][\\w]*(?:\\.[A-Za-z_]\\w*)*)\\.${n}\\s*\\(`, 'g'), `await $1.${n}(`);
-    }
-    out = out.replace(/async def await /g, 'async def ');
-    return out;
-  };
-  // transform code regions only (skip strings/comments)
-  const joined = lines.join('\n');
-  let result = '';
-  let last = 0;
-  for (const m of joined.matchAll(strRe)) {
-    result += transformCode(joined.slice(last, m.index));
-    result += m[0];
-    last = (m.index ?? 0) + m[0].length;
-  }
-  result += transformCode(joined.slice(last));
-  return result;
-}
-
 // ---------------------------------------------------------- boot loop
 async function loadRuntime(): Promise<LoadMp> {
-  const url = mode === 'jspi' ? '/mpy/jspi/micropython.mjs' : '/mpy/asyncify/micropython.mjs';
+  // resolved at runtime from /public (never bundled)
+  const url = new URL(`${import.meta.env.BASE_URL}mpy/${mode}/micropython.mjs`, self.location.origin).href;
   await import(/* @vite-ignore */ url);
   return (globalThis as unknown as { loadMicroPython: LoadMp }).loadMicroPython;
 }
 
 function errorLine(text: string): number | null {
-  const all = [...text.matchAll(/File "<stdin>", line (\d+)/g)];
+  const all = [...text.matchAll(/File "<stdin>", line (\d+)(?:, in (\w+))?/g)].filter((m) => !(m[2] ?? '').startsWith('__z'));
   return all.length ? Number(all[all.length - 1][1]) : null;
 }
 

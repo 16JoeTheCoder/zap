@@ -4,3 +4,6 @@ dist
 *.log
 .DS_Store
 smoke-*.png
+
+public/mpy
+.claude/settings.local.json

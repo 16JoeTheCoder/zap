@@ -35,6 +35,8 @@ export interface WorkbenchState {
   components: PlacedComponent[];
   wires: Wire[];
   wireHistory: { past: Wire[][]; future: Wire[][] };
+  /** bumps whenever the layout is replaced wholesale (mission load, reset, auto-wire): parts are fresh */
+  layoutEpoch: number;
   layoutByMission: Record<string, Layout>;
   codeByMission: Record<string, string>;
   assistsUsed: Record<string, boolean>;
@@ -87,6 +89,8 @@ export interface WorkbenchState {
   resetLayout(): void;
   addComponent(kind: ComponentKind): void;
   removeComponent(id: string): void;
+  moveComponent(id: string, anchor: string): void;
+  setComponentProps(id: string, props: NonNullable<PlacedComponent['props']>): void;
   addWire(from: PinRef, to: PinRef): void;
   removeWire(id: string): void;
   undo(): void;
@@ -181,6 +185,7 @@ export const useWorkbench = create<WorkbenchState>()(
       sandboxMode: false,
       ...missionLayout(MISSIONS[0].id),
       wireHistory: { past: [], future: [] },
+      layoutEpoch: 0,
       layoutByMission: {},
       codeByMission: {},
       assistsUsed: {},
@@ -233,13 +238,13 @@ export const useWorkbench = create<WorkbenchState>()(
           stimulus: defaultStimulus(), outputs: defaultOutputs(), faults: [], scopeBuffers: {}, probedNetKey: null,
           selectedComponentId: null, pendingWireStart: null, liveResult: null, ghostHintsMode: false,
           codeByMission: s.codeByMission[id] ? s.codeByMission : { ...s.codeByMission, [id]: missionCode(id) },
-          cameraNonce: s.cameraNonce + 1, cameraPreset: 'iso',
+          cameraNonce: s.cameraNonce + 1, cameraPreset: 'iso', layoutEpoch: s.layoutEpoch + 1,
         });
       },
       resetLayout() {
         const id = get().activeMissionId;
         const layout = missionLayout(id);
-        set((s) => ({ ...layout, wireHistory: { past: [...s.wireHistory.past, s.wires].slice(-50), future: [] }, faults: [] }));
+        set((s) => ({ ...layout, wireHistory: { past: [...s.wireHistory.past, s.wires].slice(-50), future: [] }, faults: [], layoutEpoch: s.layoutEpoch + 1 }));
       },
       addComponent(kind) {
         const s = get();
@@ -258,6 +263,13 @@ export const useWorkbench = create<WorkbenchState>()(
           wires: s.wires.filter((w) => w.from.componentId !== id && w.to.componentId !== id),
           selectedComponentId: s.selectedComponentId === id ? null : s.selectedComponentId,
         }));
+      },
+      moveComponent(id, anchor) {
+        if (!parseHole(anchor)) return;
+        set((s) => ({ components: s.components.map((c) => (c.instanceId === id && c.anchor ? { ...c, anchor } : c)) }));
+      },
+      setComponentProps(id, props) {
+        set((s) => ({ components: s.components.map((c) => (c.instanceId === id ? { ...c, props: { ...c.props, ...props } } : c)) }));
       },
       addWire(from, to) {
         if (sameRef(from, to)) return;
@@ -292,6 +304,7 @@ export const useWorkbench = create<WorkbenchState>()(
           wireHistory: { past: [...s.wireHistory.past, s.wires].slice(-50), future: [] },
           assistsUsed: { ...s.assistsUsed, [m.id]: true },
           ghostHintsMode: false,
+          layoutEpoch: s.layoutEpoch + 1,
         });
       },
       setCode(code) {

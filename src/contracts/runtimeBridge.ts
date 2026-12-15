@@ -6,6 +6,10 @@ export interface IRuntimeController {
   stop(): void;
   reset(): void;
   recomputeCircuit(): void;
+  /** live per-load current breakdown for the Power tab */
+  powerBreakdown(): { label: string; mA: number }[];
+  /** battery-side average current, mA (0 on USB) */
+  batteryMa(): number;
 }
 
 let runtime: IRuntimeController | null = null;

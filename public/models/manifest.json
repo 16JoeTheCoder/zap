@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-12-15T02:05:07.336Z",
+  "engine": "forma-3d",
+  "models": {
+    "esp32_devkit": {
+      "path": "/models/esp32_devkit.glb",
+      "ok": true,
+      "bytes": 8288
+    },
+    "breadboard_830": {
+      "path": "/models/breadboard_830.glb",
+      "ok": true,
+      "bytes": 3068
+    },
+    "oled_ssd1306": {
+      "path": "/models/oled_ssd1306.glb",
+      "ok": true,
+      "bytes": 19008
+    },
+    "servo_sg90": {
+      "path": "/models/servo_sg90.glb",
+      "ok": true,
+      "bytes": 8232
+    },
+    "hcsr04": {
+      "path": "/models/hcsr04.glb",
+      "ok": true,
+      "bytes": 6468
+    },
+    "dht11": {
+      "path": "/models/dht11.glb",
+      "ok": true,
+      "bytes": 20508
+    },
+    "relay_module": {
+      "path": "/models/relay_module.glb",
+      "ok": true,
+      "bytes": 6608
+    },
+    "lipo_pack": {
+      "path": "/models/lipo_pack.glb",
+      "ok": true,
+      "bytes": 4372
+    }
+  }
+}
